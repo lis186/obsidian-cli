@@ -3,9 +3,10 @@ package obsidian
 import (
 	"encoding/json"
 	"errors"
+	"path/filepath"
+
 	"github.com/Yakitrak/obsidian-cli/pkg/config"
 	"os"
-	"strings"
 )
 
 var ObsidianConfigFile = config.ObsidianFile
@@ -30,7 +31,8 @@ func (v *Vault) Path() (string, error) {
 	}
 
 	for _, element := range vaultsContent.Vaults {
-		if strings.HasSuffix(element.Path, v.Name) {
+		// Use filepath.Base for exact folder name matching to prevent partial suffix attacks
+		if filepath.Base(element.Path) == v.Name {
 			return element.Path, nil
 		}
 	}

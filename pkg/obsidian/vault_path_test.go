@@ -102,4 +102,56 @@ func TestVaultPath(t *testing.T) {
 		// Assert
 		assert.Equal(t, err.Error(), obsidian.ObsidianConfigVaultNotFoundError)
 	})
+
+	t.Run("Rejects partial suffix match (security)", func(t *testing.T) {
+		// Arrange
+		obsidian.ObsidianConfigFile = func() (string, error) {
+			return mockObsidianConfigFile, nil
+		}
+		// Path ends with "my-vault1" but we're looking for "vault1"
+		// This should NOT match to prevent partial suffix attacks
+		securityConfig := `{
+			"vaults": {
+				"random1": {
+					"path": "/path/to/my-vault1"
+				}
+			}
+		}`
+		err := os.WriteFile(mockObsidianConfigFile, []byte(securityConfig), 0644)
+		if err != nil {
+			t.Fatalf("Failed to write config: %v", err)
+		}
+
+		vault := obsidian.Vault{Name: "vault1"}
+		// Act
+		_, err = vault.Path()
+		// Assert - should NOT find a match
+		assert.Error(t, err)
+		assert.Equal(t, obsidian.ObsidianConfigVaultNotFoundError, err.Error())
+	})
+
+	t.Run("Matches exact folder name only", func(t *testing.T) {
+		// Arrange
+		obsidian.ObsidianConfigFile = func() (string, error) {
+			return mockObsidianConfigFile, nil
+		}
+		exactConfig := `{
+			"vaults": {
+				"random1": {
+					"path": "/path/to/vault1"
+				}
+			}
+		}`
+		err := os.WriteFile(mockObsidianConfigFile, []byte(exactConfig), 0644)
+		if err != nil {
+			t.Fatalf("Failed to write config: %v", err)
+		}
+
+		vault := obsidian.Vault{Name: "vault1"}
+		// Act
+		vaultPath, err := vault.Path()
+		// Assert - exact match should work
+		assert.NoError(t, err)
+		assert.Equal(t, "/path/to/vault1", vaultPath)
+	})
 }
