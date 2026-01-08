@@ -247,17 +247,17 @@ func TestOpenInEditor(t *testing.T) {
 	t.Run("Handles editor command failure", func(t *testing.T) {
 		originalEditor := os.Getenv("EDITOR")
 		defer os.Setenv("EDITOR", originalEditor)
-		
+
 		// Use a command that will always fail
 		os.Setenv("EDITOR", "false") // 'false' command always fails
-		
+
 		err := obsidian.OpenInEditor(testFile)
-		
+
 		// We expect this to fail and have error context
 		if err == nil {
 			t.Error("Expected error for failing editor command, got nil")
 		}
-		
+
 		// Check that error message contains context
 		if err != nil {
 			errMsg := err.Error()
@@ -266,4 +266,55 @@ func TestOpenInEditor(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Rejects path-based EDITOR", func(t *testing.T) {
+		originalEditor := os.Getenv("EDITOR")
+		defer os.Setenv("EDITOR", originalEditor)
+
+		os.Setenv("EDITOR", "/tmp/malicious/editor")
+
+		err := obsidian.OpenInEditor(testFile)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "must be a command name")
+	})
+
+	t.Run("Rejects nonexistent command", func(t *testing.T) {
+		originalEditor := os.Getenv("EDITOR")
+		defer os.Setenv("EDITOR", originalEditor)
+
+		os.Setenv("EDITOR", "nonexistent_editor_xyz123")
+
+		err := obsidian.OpenInEditor(testFile)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "not found in PATH")
+	})
+}
+
+func TestValidateEditor(t *testing.T) {
+	tests := []struct {
+		name    string
+		editor  string
+		wantErr bool
+	}{
+		{"Empty editor", "", true},
+		{"Unix absolute path rejected", "/usr/bin/vim", true},
+		{"Unix relative path rejected", "./vim", true},
+		{"Path with directory rejected", "bin/vim", true},
+		{"Windows path rejected", `C:\vim.exe`, true},
+		{"Valid command - true", "true", false},
+		{"Valid command - false", "false", false},
+		{"Nonexistent command", "nonexistent_editor_xyz123", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := obsidian.ValidateEditor(tt.editor)
+			if tt.wantErr {
+				assert.Error(t, err)
+				assert.ErrorIs(t, err, obsidian.ErrInvalidEditor)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }

@@ -2,6 +2,7 @@ package obsidian
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -106,6 +107,30 @@ func ShouldSkipDirectoryOrFile(info os.FileInfo) bool {
 	return false
 }
 
+// ErrInvalidEditor is returned when the EDITOR value is invalid
+var ErrInvalidEditor = errors.New("invalid editor command")
+
+// ValidateEditor validates the editor command and returns the resolved path.
+// It ensures the editor is a simple command name (not a path) and exists in PATH.
+func ValidateEditor(editor string) (string, error) {
+	if editor == "" {
+		return "", fmt.Errorf("%w: editor cannot be empty", ErrInvalidEditor)
+	}
+
+	// Reject paths - only accept simple command names
+	if strings.ContainsAny(editor, `/\`) {
+		return "", fmt.Errorf("%w: editor must be a command name, not a path (got %q)", ErrInvalidEditor, editor)
+	}
+
+	// Verify the command exists in PATH
+	resolvedPath, err := exec.LookPath(editor)
+	if err != nil {
+		return "", fmt.Errorf("%w: editor %q not found in PATH", ErrInvalidEditor, editor)
+	}
+
+	return resolvedPath, nil
+}
+
 // OpenInEditor opens the specified file path in the user's preferred editor
 // It supports common GUI editors with appropriate wait flags
 func OpenInEditor(filePath string) error {
@@ -114,26 +139,32 @@ func OpenInEditor(filePath string) error {
 		editor = "vim" // Default fallback
 	}
 
-	// Parse editor command to handle GUI editors that need wait flags
+	// Validate editor command
+	resolvedPath, err := ValidateEditor(editor)
+	if err != nil {
+		return fmt.Errorf("failed to validate editor: %w", err)
+	}
+
+	// Use resolved path for execution, base name for flag detection
+	editorBase := strings.ToLower(filepath.Base(resolvedPath))
+
 	var cmd *exec.Cmd
-	editorLower := strings.ToLower(filepath.Base(editor))
-	
 	switch {
-	case strings.Contains(editorLower, "code") || strings.Contains(editorLower, "vscode"):
+	case strings.Contains(editorBase, "code") || strings.Contains(editorBase, "vscode"):
 		// VSCode needs --wait flag to block
-		cmd = exec.Command(editor, "--wait", filePath)
-	case strings.Contains(editorLower, "subl"):
+		cmd = exec.Command(resolvedPath, "--wait", filePath)
+	case strings.Contains(editorBase, "subl"):
 		// Sublime Text needs --wait flag
-		cmd = exec.Command(editor, "--wait", filePath)
-	case strings.Contains(editorLower, "atom"):
+		cmd = exec.Command(resolvedPath, "--wait", filePath)
+	case strings.Contains(editorBase, "atom"):
 		// Atom needs --wait flag
-		cmd = exec.Command(editor, "--wait", filePath)
-	case strings.Contains(editorLower, "mate"):
+		cmd = exec.Command(resolvedPath, "--wait", filePath)
+	case strings.Contains(editorBase, "mate"):
 		// TextMate needs --wait flag
-		cmd = exec.Command(editor, "--wait", filePath)
+		cmd = exec.Command(resolvedPath, "--wait", filePath)
 	default:
 		// For vim, nano, emacs, and other terminal editors, or unknown editors
-		cmd = exec.Command(editor, filePath)
+		cmd = exec.Command(resolvedPath, filePath)
 	}
 
 	cmd.Stdin = os.Stdin
